@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.worker.log
+worker.pid
+photo-*.jpg
+*.bak
+.DS_Store

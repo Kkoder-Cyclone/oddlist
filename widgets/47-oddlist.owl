@@ -1,0 +1,897 @@
+app "ODD·LIST" {
+  meta { owl: 18; version: "1.2"; license: "MIT"; category: "productivity"; description: "Списки покупок CYCLONE ODDFRAME: пункты вручную, импорт из фото (галерея, share в Linux или путь; LLM-зрение из конфига, запас tesseract), черновик с галочками «взять», категории, «куплено», количество, заметки, «если будет», история списков, отправка текстом. Данные: ~/.local/share/oddlist/, пишет их скрипт oddlist.py" }
+  icon: """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="56" fill="#181615"/>
+  <rect x="12" y="12" width="232" height="232" rx="46" fill="none" stroke="#F45113" stroke-opacity="0.4" stroke-width="8"/>
+  <g transform="rotate(-7 128 128)">
+    <rect x="64" y="56" width="128" height="160" rx="16" fill="#0c0b0a"/>
+    <rect x="64" y="48" width="128" height="160" rx="16" fill="#F45113"/>
+    <path d="M64 64a16 16 0 0 1 16-16h96a16 16 0 0 1 16 16v10H64z" fill="#FF7A45"/>
+    <circle cx="82" cy="94" r="7" fill="#181615"/>
+    <path d="M98 94h70" stroke="#181615" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="82" cy="116" r="7" fill="#181615"/>
+    <path d="M98 116h46" stroke="#181615" stroke-width="12" stroke-linecap="round"/>
+    <path d="M84 162l22 22 44-50" stroke="#181615" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+</svg>"""
+
+  requires { pacman: ["python"] }
+
+  source doc = file("/root/.local/share/oddlist/list.json") json
+  source imp = file("/root/.local/share/oddlist/import.json") json
+  source hist = file("/root/.local/share/oddlist/history.json") json
+  // share-щит: свежий jpg/png в Downloads — фото, скинутое в Linux из галереи
+  source dl = cmd("ls -t /root/Downloads/*.jpg /root/Downloads/*.jpeg /root/Downloads/*.png 2>/dev/null | head -1") every 5s optional
+
+  state view = "" persist
+  state editId = ""
+  state dEditId = ""
+  state histOpen = ""
+  state opt = {}
+  state draftTake = {}
+  state confirmArchive = false
+  state lang = "en" persist
+  let catLbl = lang == "ru" ? ["продукты", "аптека", "бытовое", "другое"] : lang == "zh" ? ["食品", "药店", "日用", "其他"] : ["food", "pharmacy", "household", "other"]
+  let T = {
+    left: lang == "ru" ? "осталось" : lang == "zh" ? "剩余" : "left",
+    add_ph: lang == "ru" ? "добавить пункт" : lang == "zh" ? "添加条目" : "add item",
+    photo: lang == "ru" ? "фото" : lang == "zh" ? "照片" : "photo",
+    shop: lang == "ru" ? "магазин" : lang == "zh" ? "购物" : "shop",
+    brandShop: lang == "ru" ? "ODD·LIST · магазин" : lang == "zh" ? "ODD·LIST · 购物" : "ODD·LIST · shop",
+    history: lang == "ru" ? "история" : lang == "zh" ? "历史" : "history",
+    share: lang == "ru" ? "поделиться" : lang == "zh" ? "分享" : "share",
+    finish: lang == "ru" ? "завершить" : lang == "zh" ? "完成" : "finish",
+    tapstrike: lang == "ru" ? "тап — вычеркнуть" : lang == "zh" ? "点按划掉" : "tap to strike out",
+    alldone: lang == "ru" ? "всё куплено" : lang == "zh" ? "全部买到" : "all bought",
+    tohist: lang == "ru" ? "{N} позиций — в историю?" : lang == "zh" ? "{N} 项 — 归档？" : "{N} items — to history?",
+    finishlist: lang == "ru" ? "завершить список" : lang == "zh" ? "完成列表" : "finish list",
+    orback: lang == "ru" ? "или назад — досмотреть" : lang == "zh" ? "或返回 — 继续看" : "or back — keep looking",
+    bought_n: lang == "ru" ? "куплено · {N}" : lang == "zh" ? "已买 · {N}" : "bought · {N}",
+    edit_item: lang == "ru" ? "правка пункта" : lang == "zh" ? "编辑条目" : "edit item",
+    draftedit: lang == "ru" ? "правка черновика" : lang == "zh" ? "编辑草稿" : "edit draft",
+    name_ph: lang == "ru" ? "название" : lang == "zh" ? "名称" : "name",
+    qty_ph: lang == "ru" ? "кол-во" : lang == "zh" ? "数量" : "qty",
+    note_ph: lang == "ru" ? "заметка" : lang == "zh" ? "备注" : "note",
+    buy: lang == "ru" ? "куплено" : lang == "zh" ? "已买" : "bought",
+    ifavail: lang == "ru" ? "если будет" : lang == "zh" ? "如有" : "if available",
+    del: lang == "ru" ? "удалить" : lang == "zh" ? "删除" : "delete",
+    save: lang == "ru" ? "сохранить" : lang == "zh" ? "保存" : "save",
+    empty: lang == "ru" ? "список пуст — добавь или скинь фото" : lang == "zh" ? "列表为空 — 添加或导入照片" : "list empty — add or drop a photo",
+    confirm_t: lang == "ru" ? "завершить список?" : lang == "zh" ? "完成该列表？" : "finish the list?",
+    confirm_b: lang == "ru" ? "{N} позиций уйдут в историю, список начнётся пустым." : lang == "zh" ? "{N} 项将存入历史，列表清空。" : "{N} items go to history, the list starts empty.",
+    notnow: lang == "ru" ? "не сейчас" : lang == "zh" ? "暂不" : "not now",
+    import_t: lang == "ru" ? "импорт из фото" : lang == "zh" ? "照片导入" : "photo import",
+    pick_btn: lang == "ru" ? "выбрать фото из галереи" : lang == "zh" ? "从相册选择照片" : "pick a photo from gallery",
+    pick_hint: lang == "ru" ? "откроется окно выбора" : lang == "zh" ? "将打开选择窗口" : "a picker window opens",
+    shared_t: lang == "ru" ? "фото уже скинуто в Linux" : lang == "zh" ? "照片已分享到 Linux" : "photo already shared to Linux",
+    shared_h: lang == "ru" ? "поделись фото из галереи в Linux — поймается само" : lang == "zh" ? "将照片分享到 Linux — 会自动捕获" : "share a photo to Linux — it is caught automatically",
+    path_ph: lang == "ru" ? "путь к фото в Linux" : lang == "zh" ? "Linux 中的照片路径" : "photo path in Linux",
+    waitphoto: lang == "ru" ? "жду фото…" : lang == "zh" ? "等待照片…" : "waiting for photo…",
+    pickfile: lang == "ru" ? "выбери файл в открывшемся окне" : lang == "zh" ? "在打开的窗口中选择文件" : "pick the file in the opened window",
+    runglm: lang == "ru" ? "распознаю…" : lang == "zh" ? "识别中…" : "recognizing…",
+    runocr: lang == "ru" ? "распознаю (tesseract)…" : lang == "zh" ? "识别中 (tesseract)…" : "recognizing (tesseract)…",
+    darkhint: lang == "ru" ? "тёмный скриншот не помеха; готово — черновик откроется сам" : lang == "zh" ? "深色截图无碍；完成后草稿自动打开" : "dark screenshot is fine; done — the draft opens itself",
+    cancel: lang == "ru" ? "отмена" : lang == "zh" ? "取消" : "cancel",
+    morephoto: lang == "ru" ? "ещё фото" : lang == "zh" ? "再拍一张" : "another photo",
+    failed: lang == "ru" ? "не вышло" : lang == "zh" ? "失败" : "failed",
+    retry: lang == "ru" ? "ещё раз — к выбору фото" : lang == "zh" ? "重试 — 选择照片" : "retry — pick a photo",
+    nonepicked: lang == "ru" ? "не отмечено ни одного пункта" : lang == "zh" ? "未选中任何条目" : "no items checked",
+    histempty: lang == "ru" ? "история пуста — заверши список, и он ляжет сюда" : lang == "zh" ? "历史为空 — 完成列表后显示在此" : "history is empty — finish a list and it lands here",
+    copynew: lang == "ru" ? "скопировать в новый" : lang == "zh" ? "复制为新列表" : "copy into new",
+    p: lang == "ru" ? "п." : lang == "zh" ? "项" : "it.",
+    recog: lang == "ru" ? "распознано" : lang == "zh" ? "已识别" : "recognized",
+    ocrwarn: lang == "ru" ? " · tesseract — проверь внимательно" : lang == "zh" ? " · tesseract — 请仔细检查" : " · tesseract — check carefully",
+    takehint: lang == "ru" ? "галочка — взять, тап по имени — правка" : lang == "zh" ? "勾选 — 采用，点按名称 — 编辑" : "check — take, tap name — edit",
+    intolist: lang == "ru" ? "в список: {K}" : lang == "zh" ? "加入列表：{K}" : "to list: {K}",
+    dups: lang == "ru" ? "дубликатов: {M} — пропустятся" : lang == "zh" ? "重复：{M} — 将跳过" : "duplicates: {M} — skipped",
+    allnew: lang == "ru" ? "все {K} — новые" : lang == "zh" ? "全部 {K} — 新的" : "all {K} — new",
+    ifavail_n: lang == "ru" ? "если будет" : lang == "zh" ? "如有" : "if available"
+  }
+
+  state shareOut = ""
+  state eName = ""
+  state eQty = ""
+  state eNote = ""
+  state eCat = "другое"
+  state eMaybe = false
+  state eDone = false
+
+  on doc { opt = {} }
+  on shareOut {
+    if value != "" {
+      share(value)
+      shareOut = ""
+    }
+  }
+  // распозналось — сам открываем черновик
+  on imp {
+    if value.stage == "done" {
+      view = "import"
+      draftTake = {}
+    }
+  }
+  // фото скинули в Linux — импортируем ТОЛЬКО когда сам сидим на экране импорта с пустой очередью
+  on dl {
+    if value != "" && view == "import" && imp.stage == "idle" {
+      run("python3 /root/scripts/oddlist.py import-start ${sh(value)}")
+    }
+  }
+
+  back: editId != "" || dEditId != "" || histOpen != "" || view != ""
+  onBack: {
+    if editId != "" { editId = "" }
+    else if dEditId != "" { dEditId = "" }
+    else if histOpen != "" { histOpen = "" }
+    else { view = "" }
+  }
+  title: view == "" ? "ODD·LIST" : (view == "shop" ? "магазин" : (view == "import" ? "импорт из фото" : "история"))
+
+  let items = doc.items ?? []
+  let left = count(items, i => !get(opt, i.id, i.done))
+  // для магазина: не купленные сверху крупно, купленные зачёркнуты снизу
+  let todo = items.filter(i => !get(opt, i.id, i.done)).sortBy(i => i.ts)
+  let bought = items.filter(i => get(opt, i.id, i.done)).sortBy(i => i.ts)
+  let cats = ["продукты", "аптека", "бытовое", "другое"]
+  // черновик импорта; «взять» по умолчанию у всех, отсутствие в draftTake = true
+  let draft = imp == null ? [] : imp.draft ?? []
+  let haveNames = map(items, i => lower(replace(join(words(i.name ?? ""), " "), "ё", "е")))
+  let takenIds = draft.filter(d => get(draftTake, d.id, true)).map(d => d.id)
+  let takeN = len(takenIds)
+  let dupN = count(draft, d => get(draftTake, d.id, true) && contains(haveNames, lower(replace(join(words(d.name ?? ""), " "), "ё", "е"))))
+
+  // фирменный акцидентный шрифт ODDFRAME (ДС: display = Days One)
+  let brand = "/root/design/brand/daysone.ttf"
+
+  // росчерк «под рваную бумагу» — эталон 27-mail.owl
+  component Squiggle(ink = alpha(#F45113, 0.7)) {
+    Canvas {
+      height: 8
+      fill: width
+      let wave = range(26).map(i => [1 + (i / 25) * (width - 25), 4 + sin((i / 25) * 17) * 1.2 + sin(i * 2.3) * 0.3])
+      let curl = range(20).map(i => [width - 21 + cos(-3.14 + (i / 19) * 4.4) * (4.5 - (i / 19) * 3.8), 4 + sin(-3.14 + (i / 19) * 4.4) * (4.5 - (i / 19) * 3.8) * 0.85])
+      path(wave, stroke: ink, width: 1.2, cap: round)
+      path(curl, stroke: ink, width: 1.2, cap: round)
+    }
+  }
+
+  // кнопка-плашка навигации
+  component NavChip(t, dest) {
+    Box {
+      weight: 1
+      background: alpha(#F45113, 0.12)
+      radius: 8
+      padding: [6, 8]
+      align: center
+      Text { text: t; fontSize: 10; color: alpha(#F45113, 0.9); maxLines: 1 }
+      onTap: view = dest
+    }
+  }
+
+  // строка пункта; done — эффективный флаг (с оптимистичной правкой)
+  component ItemRow(i, done) {
+    Row {
+      gap: 10
+      Text {
+        text: done ? "●" : "○"
+        color: done ? #6b8f4a : #F45113
+        width: 34
+        fontSize: 16
+        onTap: {
+          opt = set(opt, i.id, !done)
+          run("python3 /root/scripts/oddlist.py toggle ${sh(i.id)}")
+        }
+      }
+      Column {
+        weight: 1
+        gap: 1
+        Box {
+          Text {
+            text: i.name
+            color: done ? alpha(#f3e9d7, 0.4) : #f3e9d7
+            maxLines: 2
+            onTap: {
+              editId = i.id
+              eName = i.name
+              eQty = i.qty ?? ""
+              eNote = i.note ?? ""
+              eCat = i.cat ?? "другое"
+              eMaybe = i.maybe ?? false
+              eDone = i.done ?? false
+            }
+          }
+          if done {
+            Canvas {
+              height: 1.5
+              fill: width
+              offset: [0, 10]
+              line(0, 0, width, 0, stroke: alpha(#f3e9d7, 0.35), width: 1, cap: round)
+            }
+          }
+        }
+        if (i.note ?? "") != "" || i.maybe {
+          Text {
+            text: i.maybe && (i.note ?? "") != "" ? "${T.ifavail_n} · ${i.note}" : (i.maybe ? T.ifavail_n : i.note)
+            style: small
+            color: alpha(#f3e9d7, 0.5)
+            maxLines: 1
+          }
+        }
+      }
+      if (i.qty ?? "") != "" {
+        Text { text: i.qty; style: small; color: alpha(#F45113, 0.55); maxLines: 1 }
+      }
+    }
+  }
+
+  // строка черновика импорта: чекбокс «взять» (вкл по умолчанию), тап по имени — правка
+  component DraftRow(d) {
+    let taken = get(draftTake, d.id, true)
+    Row {
+      gap: 10
+      Text {
+        text: taken ? "✓" : "○"
+        color: taken ? #6b8f4a : alpha(#f3e9d7, 0.35)
+        width: 34
+        fontSize: 16
+        onTap: draftTake = set(draftTake, d.id, !taken)
+      }
+      Column {
+        weight: 1
+        gap: 1
+        Text {
+          text: d.name
+          color: taken ? #f3e9d7 : alpha(#f3e9d7, 0.4)
+          maxLines: 2
+          onTap: {
+            dEditId = d.id
+            eName = d.name
+            eQty = d.qty ?? ""
+            eNote = d.note ?? ""
+            eCat = d.cat ?? "другое"
+            eMaybe = d.maybe ?? false
+          }
+        }
+        if (d.note ?? "") != "" || d.maybe {
+          Text {
+            text: d.maybe && (d.note ?? "") != "" ? "${T.ifavail_n} · ${d.note}" : (d.maybe ? T.ifavail_n : d.note)
+            style: small
+            color: alpha(#f3e9d7, 0.5)
+            maxLines: 1
+          }
+        }
+      }
+      if (d.qty ?? "") != "" {
+        Text { text: d.qty; style: small; color: alpha(#F45113, 0.55); maxLines: 1 }
+      }
+    }
+  }
+
+  // все экраны — на чёрной рваной бумаге с каёмкой (брендбук ODDFRAME); магазин накрывает оранжевой
+  Box {
+    Canvas { width: screenWidth ?? 400; height: screenHeight ?? 800; image("/root/design/brand/paper-smooth-screen.webp", 0, 0, width, height) }
+    Column {
+      padding: view == "shop" ? 0 : [12, 10]
+      gap: 8
+
+    if view == "" {
+      Row {
+        gap: 10
+        // адаптив: на узких экранах остаётся только полоса-плашка
+        if (screenWidth ?? 400) >= 340 {
+          Image { src: "/root/design/brand/logo-keyline-small.webp"; width: 156; height: 40; fit: contain }
+        }
+        Box {
+          weight: 1
+          Image { src: "/root/design/brand/oddlist-header.webp"; fill: width; height: 40; fit: contain }
+        }
+      }
+      Row {
+        gap: 10
+        Box { weight: 1; Squiggle { } }
+        Text {
+          text: lang == "en" ? "EN" : lang == "ru" ? "РУ" : "中"
+          font: brand
+          fontSize: 12
+          color: #F45113
+          background: alpha(#F45113, 0.16)
+          radius: 6
+          padding: [4, 8]
+          onTap: lang = lang == "en" ? "ru" : lang == "ru" ? "zh" : "en"
+        }
+        Text { text: "${left} ${T.left}"; style: title; color: #F45113; maxLines: 1 }
+      }
+      // правка пункта — якорь под шапкой
+      Popup {
+        visible: editId != ""
+        onDismiss: editId = ""
+        position: above
+        background: #201d1a
+        borderColor: alpha(#F45113, 0.35)
+        border: 1
+        radius: 12
+        Column {
+          width: (screenWidth ?? 380) - 48
+          gap: 8
+          padding: 4
+          Text { text: T.edit_item; style: small; color: alpha(#F45113, 0.7) }
+          Input { text: eName; placeholder: T.name_ph; onChange: eName = value }
+          Row {
+            gap: 8
+            Input { text: eQty; placeholder: T.qty_ph; weight: 1; onChange: eQty = value }
+            Input { text: eNote; placeholder: T.note_ph; weight: 1; onChange: eNote = value }
+          }
+          Flow {
+            gap: 6
+            for c in cats {
+              Text {
+                text: c
+                style: small
+                color: eCat == c ? #F45113 : alpha(#f3e9d7, 0.45)
+                background: eCat == c ? alpha(#F45113, 0.22) : transparent
+                radius: 6
+                padding: [7, 4]
+                onTap: eCat = c
+              }
+            }
+          }
+          Row {
+            gap: 6
+            Text {
+              text: "куплено"
+              style: small
+              color: eDone ? #6b8f4a : alpha(#f3e9d7, 0.45)
+              background: eDone ? alpha(#6b8f4a, 0.25) : transparent
+              radius: 6
+              padding: [7, 4]
+              onTap: eDone = !eDone
+            }
+            Text {
+              text: T.ifavail
+              style: small
+              color: eMaybe ? #6b8f4a : alpha(#f3e9d7, 0.45)
+              background: eMaybe ? alpha(#6b8f4a, 0.25) : transparent
+              radius: 6
+              padding: [7, 4]
+              onTap: eMaybe = !eMaybe
+            }
+            Spacer { weight: 1 }
+          }
+          Row {
+            gap: 12
+            align: center
+            Text {
+              text: T.del
+              style: small
+              color: #e0401c
+              padding: [6, 4]
+              onTap: {
+                run("python3 /root/scripts/oddlist.py del ${sh(editId)}")
+                editId = ""
+              }
+            }
+            Spacer { weight: 1 }
+            Text {
+              text: "сохранить"
+              style: small
+              color: #F45113
+              background: alpha(#F45113, 0.18)
+              radius: 8
+              padding: [9, 5]
+              onTap: {
+                if eName != "" {
+                  run("python3 /root/scripts/oddlist.py edit ${sh(editId)} name=${sh(eName)} cat=${sh(eCat)} qty=${sh(eQty)} note=${sh(eNote)} maybe=${sh(eMaybe ? "1" : "0")} done=${sh(eDone ? "1" : "0")}")
+                  opt = set(opt, editId, eDone)
+                }
+                editId = ""
+              }
+            }
+          }
+        }
+      }
+      if len(items) == 0 {
+        Column {
+          weight: 1
+          align: center
+          justify: center
+          gap: 6
+          Text { text: T.empty;; style: title; color: alpha(#F45113, 0.7); align: center; maxLines: 2 }
+        }
+      } else {
+        Column {
+          weight: 1
+          scroll: true
+          gap: 12
+          for ix in range(4) {
+            let c = cats[ix]
+            let gi = items.filter(i => i.cat == c)
+            if len(gi) > 0 {
+              Column {
+                gap: 6
+                Text { text: catLbl[ix]; style: small; color: alpha(#F45113, 0.5) }
+                for i in gi.filter(i => !get(opt, i.id, i.done)).sortBy(i => i.ts) {
+                  ItemRow { i: i; done: false }
+                }
+                for i in gi.filter(i => get(opt, i.id, i.done)).sortBy(i => i.ts) {
+                  ItemRow { i: i; done: true }
+                }
+              }
+            }
+          }
+        }
+      }
+      Column {
+        gap: 8
+        Input { placeholder: T.add_ph; clear: true; onSubmit: run("python3 /root/scripts/oddlist.py add ${sh(value)}") }
+        Row {
+          gap: 8
+          NavChip { t: T.photo; dest: "import" }
+          NavChip { t: T.shop; dest: "shop" }
+          NavChip { t: T.history; dest: "history" }
+          Box {
+            weight: 1
+            background: alpha(#F45113, 0.12)
+            radius: 8
+            padding: [6, 8]
+            align: center
+            Text { text: T.share; fontSize: 10; color: alpha(#F45113, 0.9); maxLines: 1 }
+            onTap: shareOut = run("python3 /root/scripts/oddlist.py share")
+          }
+          Box {
+            weight: 1
+            background: alpha(#6b8f4a, 0.16)
+            radius: 8
+            padding: [6, 8]
+            align: center
+            Text { text: T.finish; fontSize: 10; color: #6b8f4a; maxLines: 1 }
+            onTap: confirmArchive = len(items) > 0
+          }
+        }
+      }
+    } else if view == "shop" {
+      // магазин на чёрной бумаге: типография бренда, рыжая инверсия ушла — плохо читалась
+      Column {
+        gap: 8
+        Row {
+          gap: 12
+          Column {
+            gap: 2
+            align: start
+            Text { text: T.shop; font: brand; fontSize: 17; color: #F45113; maxLines: 1 }
+            Text { text: "ODD·LIST"; font: brand; fontSize: 10; color: alpha(#f3e9d7, 0.5); maxLines: 1 }
+          }
+          Spacer { weight: 1 }
+          Box {
+            width: 62
+            height: 62
+            align: center
+            Ring { value: count(items, i => get(opt, i.id, i.done)); max: len(items) > 0 ? len(items) : 1; color: #F45113; track: alpha(#F45113, 0.16); thickness: 4; width: 62; height: 62 }
+            Text { text: "${left}"; font: brand; fontSize: 18; color: #f3e9d7 }
+          }
+        }
+        Squiggle { }
+        Text { text: T.tapstrike; fontSize: 11; color: alpha(#f3e9d7, 0.45); maxLines: 1 }
+        Column {
+          weight: 1
+          scroll: true
+          gap: 2
+          if len(todo) == 0 && len(items) > 0 {
+            Column {
+              padding: [0, 0, 0, 40]
+              gap: 10
+              align: center
+              Squiggle { }
+              Text { text: T.alldone; font: brand; fontSize: 22; color: #F45113; align: center }
+              Text { text: replace(T.tohist, "{N}", str(len(items))); style: small; color: alpha(#f3e9d7, 0.5); align: center; maxLines: 1 }
+              Row {
+                gap: 0
+                Spacer { weight: 1 }
+                Text {
+                  text: T.finishlist
+                  font: brand
+                  fontSize: 15
+                  color: #f7efe1
+                  background: #F45113
+                  radius: 8
+                  padding: [8, 16]
+                  onTap: confirmArchive = true
+                }
+                Spacer { weight: 1 }
+              }
+              Text { text: T.orback; fontSize: 11; color: alpha(#f3e9d7, 0.45); align: center; maxLines: 1 }
+            }
+          }
+          for i in todo key i.id {
+            Column {
+              fill: width
+              padding: [12, 14]
+              onTap: {
+                opt = set(opt, i.id, true)
+                run("python3 /root/scripts/oddlist.py toggle ${sh(i.id)}")
+              }
+              Row {
+                gap: 10
+                Text { text: i.name; fontSize: 21; color: #f3e9d7; weight: 1; maxLines: 2 }
+                if (i.qty ?? "") != "" {
+                  Text { text: i.qty; fontSize: 13; color: alpha(#F45113, 0.8); maxLines: 1 }
+                }
+              }
+              if i.maybe || (i.note ?? "") != "" {
+                Text {
+                  text: i.maybe && (i.note ?? "") != "" ? "если будет · ${i.note}" : (i.maybe ? "если будет" : i.note)
+                  fontSize: 13
+                  color: alpha(#f3e9d7, 0.45)
+                  maxLines: 1
+                }
+              }
+            }
+          }
+          if len(bought) > 0 {
+            Column {
+              fill: width
+              gap: 4
+              padding: [18, 4, 0, 4]
+              Canvas { height: 1.5; fill: width; line(0, 0, width, 0, stroke: alpha(#F45113, 0.35), width: 1, cap: round) }
+              Text { text: replace(T.bought_n, "{N}", str(len(bought))); font: brand; fontSize: 11; color: alpha(#F45113, 0.6); padding: [0, 6] }
+            }
+          }
+          for i in bought key i.id {
+            Box {
+              fill: width
+              padding: [12, 10]
+              onTap: {
+                opt = set(opt, i.id, false)
+                run("python3 /root/scripts/oddlist.py toggle ${sh(i.id)}")
+              }
+              Text { text: i.name; fontSize: 16; color: alpha(#f3e9d7, 0.45); maxLines: 1 }
+              Canvas {
+                height: 1.5
+                fill: width
+                offset: [0, 11]
+                line(0, 0, width, 0, stroke: alpha(#e0401c, 0.5), width: 1, cap: round)
+              }
+            }
+          }
+        }
+      }
+    } else if view == "import" {
+      Column {
+        gap: 8
+        Text { text: T.import_t; style: title; color: alpha(#F45113, 0.7) }
+        Squiggle { }
+        // правка строки черновика — якорь под шапкой
+        Popup {
+          visible: dEditId != ""
+          onDismiss: dEditId = ""
+          position: above
+          background: #201d1a
+          borderColor: alpha(#F45113, 0.35)
+          border: 1
+          radius: 12
+          Column {
+            width: (screenWidth ?? 380) - 48
+            gap: 8
+            padding: 4
+            Text { text: "правка черновика"; style: small; color: alpha(#F45113, 0.7) }
+            Input { text: eName; placeholder: T.name_ph; onChange: eName = value }
+            Row {
+              gap: 8
+              Input { text: eQty; placeholder: "кол-во"; weight: 1; onChange: eQty = value }
+              Input { text: eNote; placeholder: "заметка"; weight: 1; onChange: eNote = value }
+            }
+            Flow {
+              gap: 6
+              for c in cats {
+                Text {
+                  text: c
+                  style: small
+                  color: eCat == c ? #F45113 : alpha(#f3e9d7, 0.45)
+                  background: eCat == c ? alpha(#F45113, 0.22) : transparent
+                  radius: 6
+                  padding: [7, 4]
+                  onTap: eCat = c
+                }
+              }
+            }
+            Row {
+              gap: 6
+              Text {
+                text: T.ifavail
+                style: small
+                color: eMaybe ? #6b8f4a : alpha(#f3e9d7, 0.45)
+                background: eMaybe ? alpha(#6b8f4a, 0.25) : transparent
+                radius: 6
+                padding: [7, 4]
+                onTap: eMaybe = !eMaybe
+              }
+              Spacer { weight: 1 }
+            }
+            Row {
+              align: center
+              Spacer { weight: 1 }
+              Text {
+                text: T.save
+                style: small
+                color: #F45113
+                background: alpha(#F45113, 0.18)
+                radius: 8
+                padding: [9, 5]
+                onTap: {
+                  if eName != "" {
+                    run("python3 /root/scripts/oddlist.py draft-edit ${sh(dEditId)} name=${sh(eName)} cat=${sh(eCat)} qty=${sh(eQty)} note=${sh(eNote)} maybe=${sh(eMaybe ? "1" : "0")}")
+                  }
+                  dEditId = ""
+                }
+              }
+            }
+          }
+        }
+        if imp == null {
+          Column {
+            weight: 1
+            align: center
+            justify: center
+            Text { text: "…"; style: title; color: alpha(#F45113, 0.5); align: center }
+          }
+        } else if imp.stage == "idle" {
+          Column {
+            weight: 1
+            scroll: true
+            gap: 12
+            if (imp.error ?? "") != "" {
+              Text { text: imp.error; style: small; color: alpha(#e0401c, 0.9); maxLines: 3 }
+            }
+            Column {
+              gap: 4
+              Box {
+                fill: width
+                background: alpha(#F45113, 0.16)
+                radius: 10
+                padding: [16, 12]
+                align: center
+                Column {
+                  gap: 3
+                  align: center
+                  Text { text: T.pick_btn; style: title; color: #F45113; align: center; maxLines: 2 }
+                  Text { text: T.pick_hint; style: small; color: alpha(#f3e9d7, 0.5); align: center }
+                }
+                onTap: run("python3 /root/scripts/oddlist.py import-pick")
+              }
+            }
+            Column {
+              gap: 3
+              padding: [6, 4, 0, 4]
+              Text { text: T.shared_t; color: #f3e9d7 }
+              Text { text: T.shared_h; style: small; color: alpha(#f3e9d7, 0.5); maxLines: 2; padding: [0, 0, 6, 0] }
+            }
+            Input { placeholder: T.path_ph; clear: true; onSubmit: run("python3 /root/scripts/oddlist.py import-start ${sh(value)}") }
+          }
+        } else if imp.stage == "done" {
+          Column {
+            gap: 8
+            Image { src: imp.photo; fill: width; height: 200; fit: cover; radius: 10; label: "фото списка" }
+            Text {
+              text: "${T.recog} ${len(draft)}${imp.engine == "ocr" ? T.ocrwarn : ""} · ${T.takehint}"
+              style: small
+              color: alpha(#F45113, 0.6)
+              maxLines: 2
+            }
+            Column {
+              weight: 1
+              scroll: true
+              gap: 10
+              for d in draft key d.id {
+                DraftRow { d: d }
+              }
+              Spacer { height: 4 }
+            }
+            if takeN > 0 {
+              Box {
+                fill: width
+                background: #F45113
+                radius: 10
+                padding: [12, 8]
+                align: center
+                Column {
+                  gap: 2
+                  align: center
+                  Text { text: replace(T.intolist, "{K}", str(takeN)); style: title; color: #181615; maxLines: 1 }
+                  Text {
+                    text: dupN > 0 ? replace(T.dups, "{M}", str(dupN)) : replace(T.allnew, "{K}", str(takeN))
+                    style: small
+                    color: alpha(#181615, 0.7)
+                    maxLines: 1
+                  }
+                }
+                onTap: {
+                  run("python3 /root/scripts/oddlist.py merge-draft ${sh(join(takenIds, ","))}")
+                  draftTake = {}
+                  view = ""
+                }
+              }
+            } else {
+              Text { text: T.nonepicked; style: small; color: alpha(#f3e9d7, 0.45); align: center }
+            }
+            Row {
+              gap: 8
+              Box {
+                weight: 1
+                background: alpha(#F45113, 0.12)
+                radius: 8
+                padding: [8, 6]
+                align: center
+                Text { text: T.morephoto; fontSize: 10; color: alpha(#F45113, 0.9); maxLines: 1 }
+                onTap: {
+                  run("python3 /root/scripts/oddlist.py import-cancel")
+                  draftTake = {}
+                }
+              }
+              Box {
+                weight: 1
+                background: alpha(#F45113, 0.12)
+                radius: 8
+                padding: [8, 6]
+                align: center
+                Text { text: T.cancel; fontSize: 10; color: alpha(#F45113, 0.9); maxLines: 1 }
+                onTap: {
+                  run("python3 /root/scripts/oddlist.py import-cancel")
+                  draftTake = {}
+                  view = ""
+                }
+              }
+            }
+          }
+        } else if imp.stage == "fail" {
+          Column {
+            weight: 1
+            justify: center
+            gap: 10
+            Text { text: T.failed; style: title; color: #e0401c }
+            Text { text: imp.error; color: alpha(#f3e9d7, 0.8); maxLines: 6 }
+            Text {
+              text: T.retry
+              style: small
+              color: #F45113
+              background: alpha(#F45113, 0.18)
+              radius: 8
+              padding: [10, 6]
+              onTap: run("python3 /root/scripts/oddlist.py import-cancel")
+            }
+            Text {
+              text: "отмена"
+              style: small
+              color: #e0401c
+              padding: [10, 6]
+              onTap: {
+                run("python3 /root/scripts/oddlist.py import-cancel")
+                view = ""
+              }
+            }
+          }
+        } else {
+          Column {
+            weight: 1
+            align: center
+            justify: center
+            gap: 12
+            Text {
+              text: imp.stage == "pick" ? T.waitphoto : (imp.stage == "glm" ? T.runglm : T.runocr)
+              style: title
+              color: alpha(#F45113, 0.7)
+              align: center
+              maxLines: 2
+            }
+            Text {
+              text: imp.stage == "pick" ? T.pickfile : T.darkhint
+              style: small
+              color: alpha(#f3e9d7, 0.5)
+              align: center
+              maxLines: 2
+            }
+            Text {
+              text: T.cancel
+              style: small
+              color: #e0401c
+              background: alpha(#e0401c, 0.12)
+              radius: 8
+              padding: [9, 5]
+              onTap: run("python3 /root/scripts/oddlist.py import-cancel")
+            }
+          }
+        }
+      }
+    } else {
+      Column {
+        weight: 1
+        scroll: true
+        gap: 10
+        Squiggle { }
+        if len(hist.lists ?? []) == 0 {
+          Text { text: T.histempty;; style: small; color: alpha(#f3e9d7, 0.5); maxLines: 2 }
+        }
+        for h in reverse(hist.lists ?? []) {
+          Column {
+            gap: 4
+            Row {
+              gap: 8
+              onTap: histOpen = histOpen == h.id ? "" : h.id
+              Text { text: h.name; color: #f3e9d7; weight: 1; maxLines: 1 }
+              Text { text: fmtTime(h.doneAt, "dd.MM"); style: small; color: alpha(#F45113, 0.6) }
+              Text { text: "${len(h.items)} ${T.p}"; style: small; color: alpha(#f3e9d7, 0.45) }
+            }
+            if histOpen == h.id {
+              Column {
+                gap: 4
+                padding: [14, 0, 0, 0]
+                for it in h.items ?? [] {
+                  Row {
+                    gap: 8
+                    Text { text: it.done ? "●" : "○"; style: small; color: it.done ? #6b8f4a : alpha(#F45113, 0.6) }
+                    Text {
+                      text: it.name
+                      style: small
+                      color: it.done ? alpha(#f3e9d7, 0.4) : alpha(#f3e9d7, 0.85)
+                      weight: 1
+                      maxLines: 2
+                    }
+                    if (it.qty ?? "") != "" {
+                      Text { text: it.qty; style: small; color: alpha(#F45113, 0.5); maxLines: 1 }
+                    }
+                  }
+                }
+                Box {
+                  background: alpha(#F45113, 0.12)
+                  radius: 8
+                  padding: [7, 5]
+                  Text { text: T.copynew; style: small; color: alpha(#F45113, 0.9) }
+                  onTap: {
+                    run("python3 /root/scripts/oddlist.py restore ${sh(h.id)}")
+                    histOpen = ""
+                    view = ""
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // завершение списка — подтверждение из списка и из магазина
+    Popup {
+      visible: confirmArchive
+      onDismiss: confirmArchive = false
+      position: above
+      background: #201d1a
+      borderColor: alpha(#F45113, 0.35)
+      border: 1
+      radius: 12
+      Column {
+        width: (screenWidth ?? 380) - 48
+        gap: 8
+        padding: 4
+        Text { text: T.confirm_t; font: brand; fontSize: 15; color: #F45113 }
+        Text { text: replace(T.confirm_b, "{N}", str(len(items))); style: small; color: alpha(#f3e9d7, 0.6); maxLines: 2 }
+        Row {
+          gap: 12
+          align: center
+          Text { text: T.notnow; style: small; color: alpha(#f3e9d7, 0.55); padding: [6, 4]; onTap: confirmArchive = false }
+          Spacer { weight: 1 }
+          Text {
+            text: T.finish
+            style: small
+            color: #f7efe1
+            background: #F45113
+            radius: 8
+            padding: [9, 6]
+            onTap: {
+              confirmArchive = false
+              view = ""
+              run("python3 /root/scripts/oddlist.py archive")
+            }
+          }
+        }
+      }
+    }
+    }
+  }
+}
