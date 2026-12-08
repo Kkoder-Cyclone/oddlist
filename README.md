@@ -8,7 +8,7 @@ owl-приложение + плитка 2x2 для omalauncher. Фирменны
 
 ![](docs/badges.png)
 
-**Версии:** app 1.1 · tile 1.2 · **Магазин:** слот `widgets/kkoder-cyclone/oddlist-todo` (PR #844 смёржен; v1.2 — PR #853)
+**Версии:** app 1.2 · tile 1.2 · **Магазин:** слот `widgets/kkoder-cyclone/oddlist-todo` (PR #844 смёржен; v1.2 — PR #853)
 
 ![](docs/divider.png)
 
@@ -44,6 +44,9 @@ share-щит Android ──────────┼─→ копия фото
 ### Разработчики
 - **CYCLONE ODDFRAME** — студия дизайна и разработки · GitHub: [Kkoder-Cyclone](https://github.com/Kkoder-Cyclone)
 - **Claude Code** — со-разработчик: интерфейс, бэкенд, бренд-ассеты. Коммиты несут `Co-Authored-By: Claude Code`.
+
+
+> **Ограничение переносимости:** виджеты читают данные из `~/.local/share/oddlist/` и используют шрифты/ассеты бренда из системных путей omalauncher — рассчитано на установку внутри omalauncher/Mistral Launcher у root-пользователя. Магазинная версия плитки (`oddlist-todo`) самодостаточна и работает у любого пользователя.
 
 ### Установка
 ```bash
