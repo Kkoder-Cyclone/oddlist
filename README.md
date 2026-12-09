@@ -9,6 +9,7 @@ owl-приложение + плитка 2x2 для omalauncher. Фирменны
 ![](docs/badges.png)
 
 **Версии:** app 1.2 · tile 1.2 · **Магазин:** слот `widgets/kkoder-cyclone/oddlist-todo` (PR #844 смёржен; v1.2 — PR #853)
+> Ревьюер-аудитор: **Kelvin · qwen · Arch Linux ARM** — ревью 09.12.2026, отчёт: [REVIEW.md](REVIEW.md).
 
 ![](docs/divider.png)
 
